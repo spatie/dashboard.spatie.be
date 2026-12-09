@@ -114,11 +114,15 @@
                 screen.classList.toggle('pointer-events-none', ! isActiveScreen);
                 screen.toggleAttribute('aria-hidden', ! isActiveScreen);
 
-                screen.querySelectorAll('iframe[data-src]').forEach(function (iframe) {
-                    if (isActiveScreen && ! iframe.hasAttribute('src')) {
-                        iframe.src = iframe.dataset.src;
-                    } else if (! isActiveScreen && iframe.hasAttribute('src')) {
-                        iframe.removeAttribute('src');
+                screen.querySelectorAll('video').forEach(function (video) {
+                    if (isActiveScreen) {
+                        video.play().catch(() => {});
+                    } else {
+                        video.pause();
+
+                        if (video.currentTime > 0) {
+                            video.currentTime = 0;
+                        }
                     }
                 });
             });
@@ -191,12 +195,7 @@
                 @else
                     <iframe
                         class="h-full w-full border-0 bg-canvas"
-                        @if($screen['load_when_active'] ?? false)
-                            data-src="{{ $screen['url'] }}"
-                            allow="autoplay"
-                        @else
-                            src="{{ $screen['url'] }}"
-                        @endif
+                        src="{{ $screen['url'] }}"
                         title="{{ str($screenName)->headline() }}"
                         referrerpolicy="no-referrer-when-downgrade"
                         allowfullscreen

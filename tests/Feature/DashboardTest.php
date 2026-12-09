@@ -145,7 +145,7 @@ class DashboardTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function testItSchedulesMutedYoutubeAutoplayForAsLongAsNowPlaying(): void
+    public function testItSchedulesALocalFireplaceLoopForAsLongAsNowPlaying(): void
     {
         config()->set('app.access_token', 'test-token');
 
@@ -158,19 +158,21 @@ class DashboardTest extends TestCase
             ->assertViewHas('schedule', fn (Collection $schedule): bool => $schedule->all() === [
                 ['screen' => 'main', 'duration_in_seconds' => 90],
                 ['screen' => 'now-playing', 'duration_in_seconds' => 60],
-                ['screen' => 'youtube', 'duration_in_seconds' => 60],
-            ]);
+                ['screen' => 'fireplace', 'duration_in_seconds' => 60],
+            ])
+            ->assertDontSee('www.youtube.com/embed', false);
 
         $document = \Dom\HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
-        $iframe = $document->querySelector('section[data-screen-name="youtube"] iframe');
+        $video = $document->querySelector('section[data-screen-name="fireplace"] video');
 
-        $this->assertInstanceOf(\Dom\HTMLElement::class, $iframe);
-        $this->assertFalse($iframe->hasAttribute('src'));
-        $this->assertSame('autoplay', $iframe->getAttribute('allow'));
-        $this->assertSame(
-            'https://www.youtube.com/embed/2wYtJwDkKIk?autoplay=1&mute=1&loop=1&playlist=2wYtJwDkKIk',
-            $iframe->getAttribute('data-src'),
-        );
+        $this->assertInstanceOf(\Dom\HTMLElement::class, $video);
+        $this->assertSame(asset('fireplace.mp4'), $video->getAttribute('src'));
+        $this->assertSame('none', $video->getAttribute('preload'));
+        $this->assertTrue($video->hasAttribute('muted'));
+        $this->assertTrue($video->hasAttribute('loop'));
+        $this->assertTrue($video->hasAttribute('playsinline'));
+        $this->assertFalse($video->hasAttribute('autoplay'));
+        $this->assertFileExists(public_path('fireplace.mp4'));
 
         Http::assertNothingSent();
     }
