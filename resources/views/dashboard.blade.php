@@ -113,6 +113,14 @@
                 screen.classList.toggle('opacity-0', ! isActiveScreen);
                 screen.classList.toggle('pointer-events-none', ! isActiveScreen);
                 screen.toggleAttribute('aria-hidden', ! isActiveScreen);
+
+                screen.querySelectorAll('iframe[data-src]').forEach(function (iframe) {
+                    if (isActiveScreen && ! iframe.hasAttribute('src')) {
+                        iframe.src = iframe.dataset.src;
+                    } else if (! isActiveScreen && iframe.hasAttribute('src')) {
+                        iframe.removeAttribute('src');
+                    }
+                });
             });
 
             Livewire.dispatch('dashboard-screen-activated', { screenName });
@@ -183,7 +191,12 @@
                 @else
                     <iframe
                         class="h-full w-full border-0 bg-canvas"
-                        src="{{ $screen['url'] }}"
+                        @if($screen['load_when_active'] ?? false)
+                            data-src="{{ $screen['url'] }}"
+                            allow="autoplay"
+                        @else
+                            src="{{ $screen['url'] }}"
+                        @endif
                         title="{{ str($screenName)->headline() }}"
                         referrerpolicy="no-referrer-when-downgrade"
                         allowfullscreen
