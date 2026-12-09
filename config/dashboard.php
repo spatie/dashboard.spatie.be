@@ -108,6 +108,10 @@ return [
             'url' => 'https://liveat.spatie.be/now-playing',
             'condition' => NowPlayingScreenCondition::class,
         ],
+        'youtube' => [
+            'url' => 'https://www.youtube.com/embed/2wYtJwDkKIk?autoplay=1&mute=1&loop=1&playlist=2wYtJwDkKIk',
+            'load_when_active' => true,
+        ],
     ],
 
     'schedule' => [
@@ -117,6 +121,10 @@ return [
         ],
         [
             'screen' => 'now-playing',
+            'duration_in_seconds' => 60,
+        ],
+        [
+            'screen' => 'youtube',
             'duration_in_seconds' => 60,
         ],
         /* Statistics screens are temporarily out of rotation.

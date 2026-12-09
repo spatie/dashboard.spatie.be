@@ -7,9 +7,19 @@ use Carbon\CarbonImmutable;
 use App\Dashboard\ScreenCondition;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class DashboardTest extends TestCase
 {
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('google-calendar.calendar_id', 'test-calendar');
+    }
+
     public function testItShowsTheWeekplanningScreenDuringTheConfiguredWindow(): void
     {
         config()->set('app.access_token', 'test-token');
@@ -131,6 +141,36 @@ class DashboardTest extends TestCase
             ->assertDontSee('grid gap-2 p-2 transition-opacity', false)
             ->assertSee('src="https://example.com/status"', false)
             ->assertSee('title="External Status"', false);
+
+        Http::assertNothingSent();
+    }
+
+    public function testItSchedulesMutedYoutubeAutoplayForAsLongAsNowPlaying(): void
+    {
+        config()->set('app.access_token', 'test-token');
+
+        Http::fake();
+
+        $this->travelTo(CarbonImmutable::parse('2026-04-13 11:59:00', 'Europe/Brussels'));
+
+        $response = $this->get('/?access-token=test-token')
+            ->assertOk()
+            ->assertViewHas('schedule', fn (Collection $schedule): bool => $schedule->all() === [
+                ['screen' => 'main', 'duration_in_seconds' => 90],
+                ['screen' => 'now-playing', 'duration_in_seconds' => 60],
+                ['screen' => 'youtube', 'duration_in_seconds' => 60],
+            ]);
+
+        $document = \Dom\HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+        $iframe = $document->querySelector('section[data-screen-name="youtube"] iframe');
+
+        $this->assertInstanceOf(\Dom\HTMLElement::class, $iframe);
+        $this->assertFalse($iframe->hasAttribute('src'));
+        $this->assertSame('autoplay', $iframe->getAttribute('allow'));
+        $this->assertSame(
+            'https://www.youtube.com/embed/2wYtJwDkKIk?autoplay=1&mute=1&loop=1&playlist=2wYtJwDkKIk',
+            $iframe->getAttribute('data-src'),
+        );
 
         Http::assertNothingSent();
     }
