@@ -145,7 +145,7 @@ class DashboardTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function testItSchedulesALocalFireplaceLoopForAsLongAsNowPlaying(): void
+    public function testItKeepsTheFireplaceOutOfTheDefaultRotation(): void
     {
         config()->set('app.access_token', 'test-token');
 
@@ -153,14 +153,30 @@ class DashboardTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse('2026-04-13 11:59:00', 'Europe/Brussels'));
 
-        $response = $this->get('/?access-token=test-token')
+        $this->get('/?access-token=test-token')
             ->assertOk()
             ->assertViewHas('schedule', fn (Collection $schedule): bool => $schedule->all() === [
                 ['screen' => 'main', 'duration_in_seconds' => 90],
                 ['screen' => 'now-playing', 'duration_in_seconds' => 60],
-                ['screen' => 'fireplace', 'duration_in_seconds' => 60],
             ])
+            ->assertDontSee('fireplace.mp4')
             ->assertDontSee('www.youtube.com/embed', false);
+
+        Http::assertNothingSent();
+    }
+
+    public function testItRendersTheLocalFireplaceLoopWhenExplicitlyScheduled(): void
+    {
+        config()->set('app.access_token', 'test-token');
+        config()->set('dashboard.schedule', [
+            ['screen' => 'fireplace', 'duration_in_seconds' => 60],
+        ]);
+
+        Http::fake();
+
+        $this->travelTo(CarbonImmutable::parse('2026-04-13 11:59:00', 'Europe/Brussels'));
+
+        $response = $this->get('/?access-token=test-token')->assertOk();
 
         $document = \Dom\HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
         $video = $document->querySelector('section[data-screen-name="fireplace"] video');

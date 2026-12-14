@@ -122,10 +122,6 @@ return [
             'screen' => 'now-playing',
             'duration_in_seconds' => 60,
         ],
-        [
-            'screen' => 'fireplace',
-            'duration_in_seconds' => 60,
-        ],
         /* Statistics screens are temporarily out of rotation.
         [
             'screen' => 'mailcoach',
