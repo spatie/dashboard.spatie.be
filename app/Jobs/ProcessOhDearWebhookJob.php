@@ -20,13 +20,17 @@ class ProcessOhDearWebhookJob extends ProcessWebhookJob
         }
 
         $site = $this->resolveSite($payload);
-        $checkType = Arr::get($payload, 'run.check.type', '');
+        $checkType = Arr::get($payload, 'run.check.type')
+            ?? (Str::startsWith($type, 'cron') ? 'cron' : '');
 
         if ($this->isRecoveryEvent($type)) {
+            if (! $site || ! $checkType) {
+                return;
+            }
+
             OhDearMessage::query()
                 ->where('site', $site)
                 ->where('check_type', $checkType)
-                ->where('severity', 'error')
                 ->delete();
 
             return;
@@ -49,13 +53,15 @@ class ProcessOhDearWebhookJob extends ProcessWebhookJob
     {
         return Arr::get($payload, 'site.url')
             ?? Arr::get($payload, 'run.check.monitor.url')
+            ?? Arr::get($payload, 'monitor.url')
             ?? Arr::get($payload, 'site.sort_url')
-            ?? Arr::get($payload, 'run.check.monitor.sort_url');
+            ?? Arr::get($payload, 'run.check.monitor.sort_url')
+            ?? Arr::get($payload, 'monitor.sort_url');
     }
 
     private function isRecoveryEvent(string $type): bool
     {
-        return Str::contains($type, ['Recovered', 'Succeeded'], ignoreCase: true);
+        return Str::contains($type, ['Recovered', 'Succeeded', 'Fixed'], ignoreCase: true);
     }
 
     private function resolveSeverity(string $type): string

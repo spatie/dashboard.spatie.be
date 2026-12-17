@@ -18,7 +18,9 @@ class FetchOhDearUptimeCommand extends Command
 {
     protected $signature = 'dashboard:fetch-oh-dear-uptime';
 
-    protected $description = 'Refresh Oh Dear downtime and clear recovered cron alerts';
+    protected $description = 'Refresh Oh Dear downtime and clear recovered alerts';
+
+    private const array AlertChecks = ['uptime', 'application_health', 'cron', 'lighthouse'];
 
     public function handle(): int
     {
@@ -31,7 +33,7 @@ class FetchOhDearUptimeCommand extends Command
         }
 
         $downSites = [];
-        $recoveredCronChecks = [];
+        $successfulChecks = [];
         $page = 1;
 
         try {
@@ -68,7 +70,7 @@ class FetchOhDearUptimeCommand extends Command
                             $downSites[] = $monitor['url'];
                         }
 
-                        if ($check['type'] !== 'cron' || ! $check['enabled']) {
+                        if (! $check['enabled'] || ! in_array($check['type'], self::AlertChecks, true)) {
                             continue;
                         }
 
@@ -76,10 +78,7 @@ class FetchOhDearUptimeCommand extends Command
                             continue;
                         }
 
-                        $recoveredCronChecks[] = [
-                            'site' => $monitor['url'],
-                            'recovered_at' => Carbon::parse($check['latest_run_ended_at'], 'UTC')->setTimezone(config('app.timezone')),
-                        ];
+                        $successfulChecks[$monitor['url']][$check['type']] = Carbon::parse($check['latest_run_ended_at'], 'UTC');
                     }
                 }
 
@@ -98,16 +97,35 @@ class FetchOhDearUptimeCommand extends Command
 
         Tile::firstOrCreateForName('ohDearUptime')->putData('downSites', array_values(array_unique($downSites)));
 
-        foreach ($recoveredCronChecks as $check) {
-            OhDearMessage::query()
-                ->where('site', $check['site'])
-                ->where('check_type', 'cron')
-                ->where('occurred_at', '<=', $check['recovered_at'])
-                ->delete();
-        }
+        $this->clearRecoveredAlerts($successfulChecks);
 
-        $this->comment('Oh Dear uptime updated and recovered cron alerts cleared.');
+        $this->comment('Oh Dear uptime updated and recovered alerts cleared.');
 
         return self::SUCCESS;
+    }
+
+    /** @param array<string, array<string, Carbon>> $successfulChecks */
+    private function clearRecoveredAlerts(array $successfulChecks): void
+    {
+        if (! $successfulChecks) {
+            return;
+        }
+
+        $recovered = OhDearMessage::query()
+            ->whereIn('check_type', self::AlertChecks)
+            ->orWhere('event_type', 'cronFailedNotification')
+            ->get(['id', 'site', 'check_type', 'occurred_at', 'payload->monitor->url as monitor_url'])
+            ->filter(function (OhDearMessage $message) use ($successfulChecks): bool {
+                // Older cron failures only have the monitor URL in the webhook payload.
+                $site = $message->site ?? $message->monitor_url;
+                $checkType = $message->check_type ?: 'cron';
+                $succeededAt = $successfulChecks[$site][$checkType] ?? null;
+
+                return $succeededAt && $message->occurred_at->lte($succeededAt);
+            });
+
+        if ($recovered->isNotEmpty()) {
+            OhDearMessage::query()->whereKey($recovered->modelKeys())->delete();
+        }
     }
 }
