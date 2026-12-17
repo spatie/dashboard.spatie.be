@@ -81,6 +81,42 @@ class OhDearWebhookTest extends TestCase
         $this->assertSame(0, OhDearMessage::query()->where('severity', 'error')->count());
     }
 
+    public function testFixedNotificationsClearOnlyTheMatchingHealthErrorOrLighthouseWarning(): void
+    {
+        $health = [
+            'monitor' => $this->monitorPayload('https://spatie.be'),
+            'run' => ['check' => ['type' => 'application_health']],
+        ];
+        $lighthouse = [
+            'monitor' => $this->monitorPayload('https://spatie.be'),
+            'run' => ['check' => ['type' => 'lighthouse']],
+        ];
+
+        $this->postOhDearWebhook([...$health, 'type' => 'applicationHealthProblemDetectedNotification'])->assertOk();
+        $this->postOhDearWebhook([...$lighthouse, 'type' => 'lighthouseIssuesDetectedNotification'])->assertOk();
+        $this->postOhDearWebhook([...$health, 'type' => 'applicationHealthProblemFixedNotification'])->assertOk();
+
+        $this->assertSame('warning', OhDearMessage::sole()->severity);
+
+        $this->postOhDearWebhook([...$lighthouse, 'type' => 'lighthouseIssuesFixedNotification'])->assertOk();
+
+        $this->assertDatabaseCount(OhDearMessage::class, 0);
+    }
+
+    public function testCronFailuresWithoutARunAreGroupedByMonitor(): void
+    {
+        foreach (['https://spatie.be', 'https://example.com'] as $site) {
+            $this->postOhDearWebhook([
+                'type' => 'cronFailedNotification',
+                'monitor' => $this->monitorPayload($site),
+            ])->assertOk();
+
+            $this->assertDatabaseHas(OhDearMessage::class, ['site' => $site, 'check_type' => 'cron']);
+        }
+
+        $this->assertSame(2, OhDearMessage::query()->distinct()->count('group_key'));
+    }
+
     public function testWebhooksWithAnInvalidSignatureAreRejected(): void
     {
         $this

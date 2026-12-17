@@ -131,6 +131,51 @@ class FetchOhDearUptimeCommandTest extends TestCase
             ->assertSee('failed cron 14:09:59');
     }
 
+    public function testSuccessfulChecksClearMissedRecoveriesAndPreviouslyMisclassifiedAlerts(): void
+    {
+        $site = 'https://recovered.example';
+        $monitor = ['url' => $site, 'checks' => []];
+
+        foreach ([
+            'uptime' => 'httpUptimeCheckFailedNotification',
+            'application_health' => 'applicationHealthProblemDetectedNotification',
+            'lighthouse' => 'lighthouseIssuesDetectedNotification',
+            'cron' => 'cronFailedNotification',
+        ] as $type => $event) {
+            $monitor['checks'][] = [
+                'type' => $type,
+                'enabled' => true,
+                'latest_run_result' => 'succeeded',
+                'latest_run_ended_at' => now()->utc()->toDateTimeString(),
+            ];
+
+            OhDearMessage::create([
+                'event_type' => $event,
+                'severity' => $type === 'lighthouse' ? 'warning' : 'error',
+                'group_key' => $event,
+                'check_type' => $type === 'cron' ? '' : $type,
+                'title' => $event,
+                'site' => $type === 'cron' ? null : $site,
+                'payload' => ['monitor' => ['url' => $site]],
+                'occurred_at' => now()->subHour(),
+            ]);
+        }
+
+        $activeCron = OhDearMessage::query()->where('event_type', 'cronFailedNotification')->sole()->replicate();
+        $activeCron->payload = ['monitor' => ['url' => 'https://failed.example']];
+        $activeCron->save();
+
+        Http::fake(['https://ohdear.app/api/monitors*' => Http::response(self::page([
+            $monitor,
+            self::monitor('https://failed.example', type: 'cron'),
+        ]))]);
+
+        $this->artisan('dashboard:fetch-oh-dear-uptime')->assertSuccessful();
+
+        $this->assertTrue(OhDearMessage::sole()->is($activeCron));
+        Http::assertSentCount(1);
+    }
+
     #[DataProvider('invalidPages')]
     public function testAnIncompleteRefreshPreservesThePreviousList(mixed $body, int $status): void
     {

@@ -22,7 +22,7 @@ class OhDearMessagesTileComponentTest extends TestCase
         $this->travelTo(now()->startOfSecond());
     }
 
-    public function testItGroupsRecentMessagesUsingTheFirstEligibleMessagesFieldsAndLatestTime(): void
+    public function testItUsesTheLatestMessageAndCountsAllOccurrencesInTheLastDay(): void
     {
         $this->createMessage([
             'occurred_at' => now()->subDay()->subSecond(),
@@ -36,14 +36,14 @@ class OhDearMessagesTileComponentTest extends TestCase
             'site' => null,
         ]);
         $this->createMessage([
-            'occurred_at' => now()->subDay(),
-            'title' => 'Boundary title',
-        ]);
-        $this->createMessage([
             'occurred_at' => now()->subHour(),
             'severity' => 'error',
             'title' => 'Latest title',
             'site' => 'https://other.example.com',
+        ]);
+        $this->createMessage([
+            'occurred_at' => now()->subDay(),
+            'title' => 'Boundary title',
         ]);
         $this->createMessage([
             'group_key' => 'expired-group',
@@ -53,28 +53,29 @@ class OhDearMessagesTileComponentTest extends TestCase
         $groups = (new OhDearMessagesTileComponent)->render()->getData()['groups'];
 
         $this->assertCount(1, $groups);
-        $this->assertSame('warning', $groups[0]['severity']);
-        $this->assertSame('Original title', $groups[0]['title']);
-        $this->assertNull($groups[0]['site']);
+        $this->assertSame('error', $groups[0]['severity']);
+        $this->assertSame('Latest title', $groups[0]['title']);
+        $this->assertSame('https://other.example.com', $groups[0]['site']);
         $this->assertSame(3, $groups[0]['count']);
         $this->assertEquals(now()->subHour(), $groups[0]['latest_at']);
     }
 
-    public function testItOrdersErrorsBeforeWarningsThenByCountAndFirstMessage(): void
+    public function testItOrdersErrorsBeforeWarningsThenByMostRecentOccurrence(): void
     {
         foreach ([
-            ['warning-many', 'warning', 4],
-            ['error-first', 'error', 2],
-            ['error-second', 'error', 2],
-            ['error-single', 'error', 1],
-            ['warning-single', 'warning', 1],
-        ] as [$groupKey, $severity, $count]) {
+            ['warning-many', 'warning', 4, 10],
+            ['error-first', 'error', 2, 20],
+            ['error-second', 'error', 2, 20],
+            ['error-single', 'error', 1, 15],
+            ['warning-single', 'warning', 1, 5],
+        ] as [$groupKey, $severity, $count, $minutesAgo]) {
             for ($index = 0; $index < $count; $index++) {
                 $this->createMessage([
                     'group_key' => $groupKey,
                     'severity' => $severity,
                     'title' => $groupKey,
                     'site' => 'https://spatie.be',
+                    'occurred_at' => now()->subMinutes($minutesAgo),
                 ]);
             }
         }
@@ -82,13 +83,13 @@ class OhDearMessagesTileComponentTest extends TestCase
         $groups = (new OhDearMessagesTileComponent)->render()->getData()['groups'];
 
         $this->assertSame([
-            'error-first',
-            'error-second',
             'error-single',
-            'warning-many',
+            'error-second',
+            'error-first',
             'warning-single',
+            'warning-many',
         ], $groups->pluck('title')->all());
-        $this->assertSame([2, 2, 1, 4, 1], $groups->pluck('count')->all());
+        $this->assertSame([1, 2, 2, 1, 4], $groups->pluck('count')->all());
         $this->assertSame('https://spatie.be', $groups[0]['site']);
 
         Livewire::test(OhDearMessagesTileComponent::class, ['position' => 'a1'])

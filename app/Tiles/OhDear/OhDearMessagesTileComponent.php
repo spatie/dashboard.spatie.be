@@ -10,26 +10,26 @@ class OhDearMessagesTileComponent extends BaseTileComponent
 {
     public function render(): View
     {
-        $messageGroups = OhDearMessage::query()
+        $messages = OhDearMessage::query()
             ->where('occurred_at', '>=', now()->subDay())
-            ->select('group_key')
-            ->selectRaw('MIN(id) as first_id, COUNT(*) as message_count, MAX(occurred_at) as latest_at')
-            ->groupBy('group_key');
+            ->select('id', 'severity', 'title', 'site', 'occurred_at')
+            ->selectRaw('COUNT(*) OVER (PARTITION BY group_key) as message_count')
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY occurred_at DESC, id DESC) as message_rank');
 
         $groups = OhDearMessage::query()
-            ->joinSub($messageGroups, 'message_groups', 'oh_dear_messages.id', '=', 'message_groups.first_id')
-            ->select('severity', 'title', 'site', 'message_groups.message_count', 'message_groups.latest_at')
-            ->withCasts(['latest_at' => 'datetime', 'message_count' => 'integer'])
+            ->fromSub($messages, 'messages')
+            ->where('message_rank', 1)
+            ->withCasts(['message_count' => 'integer'])
             ->orderByRaw("CASE WHEN severity = 'error' THEN 0 ELSE 1 END")
-            ->orderByDesc('message_groups.message_count')
-            ->orderBy('message_groups.first_id')
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
             ->get()
             ->map(fn (OhDearMessage $message) => [
                 'severity' => $message->severity,
                 'title' => $message->title,
                 'site' => $message->site,
                 'count' => $message->message_count,
-                'latest_at' => $message->latest_at,
+                'latest_at' => $message->occurred_at,
             ]);
 
         return view('components.tiles.ohDearMessages', [
