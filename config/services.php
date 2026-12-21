@@ -34,7 +34,7 @@ return [
     'github' => [
         'token' => env('GITHUB_TOKEN'),
         'hook_secret' => env('GITHUB_HOOK_SECRET'),
-        'username' => env('GITHUB_USERNAME'),
+        'username' => env('GITHUB_USERNAME') ?: 'spatie',
     ],
 
     'last-fm' => [

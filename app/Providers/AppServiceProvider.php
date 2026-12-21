@@ -9,6 +9,7 @@ use Livewire\Livewire;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Broadcast;
 use App\Tiles\Climate\ClimateTileComponent;
+use App\Tiles\Statistics\GitHubTileComponent;
 use App\Tiles\CookieClub\CookieClubTileComponent;
 use App\Tiles\Officient\OfficientTileComponent;
 use App\Livewire\ProductAnalyticsScreenComponent;
@@ -33,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
 
         Livewire::component('team-member-tile', TeamMemberTileComponent::class);
         Livewire::component('statistics-tile', StatisticsTileComponent::class);
+        Livewire::component('github-tile', GitHubTileComponent::class);
         Livewire::component('product-analytics-screen', ProductAnalyticsScreenComponent::class);
         Livewire::component('screen-condition-checker', ScreenConditionCheckerComponent::class);
         Livewire::component('now-playing-tile', NowPlayingTileComponent::class);
