@@ -52,15 +52,15 @@ class StatisticsStore
         return $this->gitHubTotals()['contributors'] ?? 0;
     }
 
-    public function gitHubIssues(): int
+    public static function setGitHubOpenCounts(int $pullRequests, int $issues): void
     {
-        // GitHub's open_issues includes open pull requests.
-        return max(0, ($this->gitHubTotals()['issues'] ?? 0) - $this->gitHubPullRequests());
+        Tile::firstOrCreateForName('github')->putData('openCounts', compact('pullRequests', 'issues'));
     }
 
-    public function gitHubPullRequests(): int
+    /** @return array{pullRequests: int, issues: int}|null */
+    public static function gitHubOpenCounts(): ?array
     {
-        return $this->gitHubTotals()['pullRequests'] ?? 0;
+        return Tile::firstOrCreateForName('github')->getData('openCounts');
     }
 
     public function packagistMonthly(): int

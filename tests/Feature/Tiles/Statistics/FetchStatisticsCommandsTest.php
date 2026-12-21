@@ -39,27 +39,23 @@ class FetchStatisticsCommandsTest extends TestCase
         $this->assertSame(150, StatisticsStore::make()->packagistTotal());
     }
 
-    public function testItSumsPublicRepositoriesAcrossPagesWithoutDownloadingEveryPullRequest(): void
+    public function testItSumsPublicRepositoriesAcrossPagesWithPendingContributorStatistics(): void
     {
         $api = $this->fakeGitHub([
             ['/orgs/spatie/repos', ['type' => 'public', 'per_page' => '100', 'page' => '1'], $this->gitHubResponse([
                 $this->repository('first', 10, 5),
                 $this->repository('private', 999, 999, true),
             ], '<https://api.github.com/orgs/spatie/repos?page=2&per_page=100&type=public>; rel="next"')],
-            ['/repos/spatie/first/pulls', ['state' => 'open', 'per_page' => '1'], $this->gitHubResponse(
-                [['number' => 1]],
-                '<https://api.github.com/repos/spatie/first/pulls?page=2&per_page=1>; rel="next", <https://api.github.com/repos/spatie/first/pulls?page=123&per_page=1>; rel="last"'
-            )],
-            ['/repos/spatie/first/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'first-sha']])],
-            ['/repos/spatie/first/stats/contributors', [], $this->gitHubResponse([
-                ['author' => ['login' => 'alice'], 'weeks' => []],
-                ['author' => ['login' => 'bob'], 'weeks' => []],
-            ])],
-            ['/repos/spatie/first/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'first-sha']])],
             ['/orgs/spatie/repos', ['page' => '2', 'per_page' => '100', 'type' => 'public'], $this->gitHubResponse([
                 $this->repository('second', 20, 7),
             ])],
-            ['/repos/spatie/second/pulls', ['state' => 'open', 'per_page' => '1'], $this->gitHubResponse([])],
+            ['/repos/spatie/first/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'first-sha']])],
+            ['/repos/spatie/first/stats/contributors', [], $this->gitHubResponse([], status: 202)],
+            ['/repos/spatie/first/contributors', ['per_page' => '1'], $this->gitHubResponse(
+                [['login' => 'alice']],
+                '<https://api.github.com/repos/spatie/first/contributors?page=43&per_page=1>; rel="last"'
+            )],
+            ['/repos/spatie/first/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'first-sha']])],
             ['/repos/spatie/second/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'second-sha']])],
             ['/repos/spatie/second/stats/contributors', [], $this->gitHubResponse([
                 ['author' => ['login' => 'alice'], 'weeks' => []],
@@ -73,10 +69,34 @@ class FetchStatisticsCommandsTest extends TestCase
 
         $this->assertSame([
             'stars' => 30,
-            'issues' => 12,
-            'pullRequests' => 123,
-            'contributors' => 3,
+            'contributors' => 44,
         ], StatisticsStore::make()->gitHubTotals());
+    }
+
+    public function testItPublishesOnlyCompletePublicSearchCounts(): void
+    {
+        $query = ['sort' => 'updated', 'order' => 'desc', 'per_page' => '1'];
+        $prs = ['q' => 'org:spatie is:public is:open is:pr'] + $query;
+        $issues = ['q' => 'org:spatie is:public is:open is:issue'] + $query;
+        $api = $this->fakeGitHub([
+            ['/search/issues', $prs, $this->gitHubResponse(['total_count' => 11, 'incomplete_results' => false])],
+            ['/search/issues', $issues, $this->gitHubResponse(['total_count' => 2, 'incomplete_results' => false])],
+            ['/search/issues', $prs, $this->gitHubResponse(['total_count' => 9, 'incomplete_results' => false])],
+            ['/search/issues', $issues, $this->gitHubResponse(['total_count' => 0, 'incomplete_results' => true])],
+        ]);
+        $this->app->instance(GitHubApi::class, $api);
+
+        $this->artisan('dashboard:fetch-github-open-counts')->assertSuccessful();
+        $this->assertSame(['pullRequests' => 11, 'issues' => 2], StatisticsStore::gitHubOpenCounts());
+
+        try {
+            $this->artisan('dashboard:fetch-github-open-counts')->run();
+            $this->fail('Incomplete searches must fail the refresh.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('incomplete search results', $exception->getMessage());
+        }
+
+        $this->assertSame(['pullRequests' => 11, 'issues' => 2], StatisticsStore::gitHubOpenCounts());
     }
 
     public function testContributorCountsAreReusedOnlyWhileTheDefaultBranchCommitIsUnchanged(): void
@@ -106,20 +126,27 @@ class FetchStatisticsCommandsTest extends TestCase
         $this->assertSame(0, $api->countContributors('spatie', 'empty', 'main'));
     }
 
-    public function testItCountsPullRequestsWhenGitHubOmitsTheLastPageLink(): void
+    public function testItCountsContributorsWhenGitHubOmitsTheLastPageLink(): void
     {
         $api = $this->fakeGitHub([
-            ['/repos/spatie/example/pulls', ['state' => 'open', 'per_page' => '1'], $this->gitHubResponse(
-                [['number' => 1]],
-                '<https://api.github.com/repos/spatie/example/pulls?page=2&per_page=1>; rel="next"'
+            ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'old']])],
+            ['/repos/spatie/example/stats/contributors', [], $this->gitHubResponse([], status: 202)],
+            ['/repos/spatie/example/contributors', ['per_page' => '1'], $this->gitHubResponse(
+                [['login' => 'alice']],
+                '<https://api.github.com/repos/spatie/example/contributors?page=2&per_page=1>; rel="next"'
             )],
-            ['/repos/spatie/example/pulls', ['page' => '2', 'per_page' => '1'], $this->gitHubResponse([['number' => 2]])],
+            ['/repos/spatie/example/contributors', ['page' => '2', 'per_page' => '1'], $this->gitHubResponse([['login' => 'bob']])],
+            ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'old']])],
+            ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'old']])],
+            ['/repos/spatie/example/stats/contributors', [], $this->gitHubResponse([['author' => ['login' => 'alice']]])],
+            ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'old']])],
         ]);
 
-        $this->assertSame(2, $api->countPullRequests('spatie', 'example'));
+        $this->assertSame(2, $api->countContributors('spatie', 'example', 'main'));
+        $this->assertSame(1, $api->countContributors('spatie', 'example', 'main'));
     }
 
-    public function testPendingContributorStatisticsDoNotReplaceThePreviouslyPublishedTotals(): void
+    public function testFailedContributorFallbackPreservesContributorsButUpdatesStars(): void
     {
         $previousTotals = ['stars' => 30, 'issues' => 12, 'pullRequests' => 5, 'contributors' => 10];
         StatisticsStore::make()->setGitHubTotals($previousTotals);
@@ -129,21 +156,21 @@ class FetchStatisticsCommandsTest extends TestCase
             ['/repos/spatie/example/stats/contributors', [], $this->gitHubResponse([['author' => ['login' => 'alice']]])],
             ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'old']])],
             ['/orgs/spatie/repos', ['type' => 'public', 'per_page' => '100', 'page' => '1'], $this->gitHubResponse([$this->repository('example', 50, 20)])],
-            ['/repos/spatie/example/pulls', ['state' => 'open', 'per_page' => '1'], $this->gitHubResponse([])],
             ['/repos/spatie/example/branches/main', [], $this->gitHubResponse(['commit' => ['sha' => 'new']])],
             ['/repos/spatie/example/stats/contributors', [], $this->gitHubResponse([], status: 202)],
+            ['/repos/spatie/example/contributors', ['per_page' => '1'], $this->gitHubResponse([], status: 202)],
         ]);
         $this->assertSame(1, $api->countContributors('spatie', 'example', 'main'));
         $this->app->instance(GitHubApi::class, $api);
 
         try {
             $this->artisan('dashboard:fetch-github-totals')->run();
-            $this->fail('Pending contributor statistics must fail the refresh.');
+            $this->fail('An incomplete contributor list must fail the contributor refresh.');
         } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('Contributor statistics are unavailable', $exception->getMessage());
+            $this->assertStringContainsString('incomplete response', $exception->getMessage());
         }
 
-        $this->assertSame($previousTotals, StatisticsStore::make()->gitHubTotals());
+        $this->assertSame(['stars' => 50, 'contributors' => 10], StatisticsStore::make()->gitHubTotals());
     }
 
     public function testContributorCountsAreNotCachedWhenTheBranchChangesDuringTheRequest(): void

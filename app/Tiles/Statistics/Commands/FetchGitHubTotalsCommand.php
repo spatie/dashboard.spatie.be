@@ -18,16 +18,16 @@ class FetchGitHubTotalsCommand extends Command
 
         $userName = config('services.github.username');
 
-        $totals = ['stars' => 0, 'issues' => 0, 'pullRequests' => 0, 'contributors' => 0];
+        $repositories = $gitHub->fetchPublicRepositories($userName)->values()->collect();
+        $stars = $repositories->sum('stargazers_count');
+        $store = StatisticsStore::make();
+        $store->setGitHubTotals(['stars' => $stars, 'contributors' => $store->gitHubContributors()]);
 
-        foreach ($gitHub->fetchPublicRepositories($userName) as $repo) {
-            $totals['stars'] += $repo['stargazers_count'];
-            $totals['issues'] += $repo['open_issues'];
-            $totals['pullRequests'] += $gitHub->countPullRequests($userName, $repo['name']);
-            $totals['contributors'] += $gitHub->countContributors($userName, $repo['name'], $repo['default_branch']);
-        }
+        $contributors = $repositories->sum(fn (array $repo): int => $gitHub->countContributors(
+            $userName, $repo['name'], $repo['default_branch'],
+        ));
 
-        StatisticsStore::make()->setGitHubTotals($totals);
+        StatisticsStore::make()->setGitHubTotals(compact('stars', 'contributors'));
 
         $this->info('All done!');
     }
