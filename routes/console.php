@@ -10,6 +10,7 @@ use App\Tiles\CookieClub\Commands\FetchCookieClubOverviewCommand;
 use Spatie\BelgianTrainsTile\FetchBelgianTrainsCommand;
 use App\Tiles\NowPlaying\Commands\FetchTopArtistsCommand;
 use App\Tiles\Statistics\Commands\FetchGitHubTotalsCommand;
+use App\Tiles\Statistics\Commands\FetchGitHubOpenCountsCommand;
 use App\Tiles\Statistics\Commands\FetchPackagistTotalsCommand;
 use App\Tiles\Officient\Commands\FetchOfficientCalendarCommand;
 use App\Tiles\OhDear\Commands\FetchOhDearUptimeCommand;
@@ -27,6 +28,7 @@ Schedule::cron("* {$fetchHours} * * {$fetchDays}")
         Schedule::command(FetchCalendarEventsCommand::class)->everyTenMinutes();
         Schedule::command(FetchBuienradarForecastsCommand::class)->everyFiveMinutes();
         Schedule::command(FetchOpenWeatherMapDataCommand::class)->everyFiveMinutes();
+        Schedule::command(FetchGitHubOpenCountsCommand::class)->everyFiveMinutes();
         Schedule::command(FetchGitHubTotalsCommand::class)
             ->cron("39 {$fetchHours} * * {$fetchDays}")
             ->withoutOverlapping(120)

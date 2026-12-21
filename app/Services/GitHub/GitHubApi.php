@@ -36,10 +36,23 @@ class GitHubApi
         })->filter(fn (array $repo) => $repo['private'] === false);
     }
 
-    public function countPullRequests(string $userName, string $repoName): int
+    public function countOpenItems(string $organization, string $type): int
     {
         $pager = new ResultPager($this->client, 1);
-        $pullRequests = $pager->fetch($this->client->api('pull_request'), 'all', [$userName, $repoName, ['state' => 'open']]);
+        $result = $pager->fetch($this->client->api('search'), 'issues', ["org:{$organization} is:public is:open is:{$type}"]);
+        $this->ensureCompleteResponse();
+
+        if (($result['incomplete_results'] ?? true) !== false || ! is_int($result['total_count'] ?? null) || $result['total_count'] < 0) {
+            throw new RuntimeException("GitHub returned incomplete search results for {$type}.");
+        }
+
+        return $result['total_count'];
+    }
+
+    private function countListedContributors(string $userName, string $repoName): int
+    {
+        $pager = new ResultPager($this->client, 1);
+        $contributors = $pager->fetch($this->client->api('repo'), 'contributors', [$userName, $repoName]);
         $this->ensureCompleteResponse();
         $pagination = ResponseMediator::getPagination($this->client->getLastResponse());
 
@@ -51,12 +64,12 @@ class GitHubApi
             }
         }
 
-        $count = count($pullRequests);
+        $count = count($contributors);
 
         while ($pager->hasNext()) {
-            $pullRequests = $pager->fetchNext();
+            $contributors = $pager->fetchNext();
             $this->ensureCompleteResponse();
-            $count += count($pullRequests);
+            $count += count($contributors);
         }
 
         return $count;
@@ -77,7 +90,7 @@ class GitHubApi
 
             $count = $this->fetchContributorCount($userName, $repoName);
 
-            if ($this->client->getLastResponse()->getStatusCode() !== 204) {
+            if ($count === null || $this->client->getLastResponse()->getStatusCode() !== 204) {
                 throw $exception;
             }
 
@@ -92,12 +105,16 @@ class GitHubApi
         }
 
         $count = $this->fetchContributorCount($userName, $repoName);
+        $pending = $count === null;
+        $count ??= $this->countListedContributors($userName, $repoName);
 
         if ($this->defaultBranchSha($userName, $repoName, $defaultBranch) !== $sha) {
             throw new RuntimeException("The default branch changed while fetching contributors for {$userName}/{$repoName}.");
         }
 
-        Cache::put($cacheKey, ['sha' => $sha, 'count' => $count], now()->addDay());
+        if (! $pending) {
+            Cache::put($cacheKey, ['sha' => $sha, 'count' => $count], now()->addDay());
+        }
 
         return $count;
     }
@@ -121,10 +138,14 @@ class GitHubApi
         return $sha;
     }
 
-    protected function fetchContributorCount(string $userName, string $repoName): int
+    protected function fetchContributorCount(string $userName, string $repoName): ?int
     {
         $contributors = $this->client->api('repo')->statistics($userName, $repoName);
         $status = $this->client->getLastResponse()->getStatusCode();
+
+        if ($status === 202) {
+            return null;
+        }
 
         if ($status === 204) {
             return 0;

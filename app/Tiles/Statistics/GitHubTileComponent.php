@@ -9,11 +9,11 @@ class GitHubTileComponent extends BaseTileComponent
 {
     public function render(): View
     {
-        $store = StatisticsStore::make();
+        $counts = StatisticsStore::gitHubOpenCounts();
 
         return view('components.tiles.github', [
-            'pullRequests' => $store->gitHubTotals() ? $store->gitHubPullRequests() : null,
-            'issues' => $store->gitHubTotals() ? $store->gitHubIssues() : null,
+            'pullRequests' => $counts['pullRequests'] ?? null,
+            'issues' => $counts['issues'] ?? null,
         ]);
     }
 }
