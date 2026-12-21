@@ -54,7 +54,8 @@ class StatisticsStore
 
     public function gitHubIssues(): int
     {
-        return $this->gitHubTotals()['issues'] ?? 0;
+        // GitHub's open_issues includes open pull requests.
+        return max(0, ($this->gitHubTotals()['issues'] ?? 0) - $this->gitHubPullRequests());
     }
 
     public function gitHubPullRequests(): int

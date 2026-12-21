@@ -105,7 +105,8 @@ class DashboardTest extends TestCase
                     'duration_in_seconds' => 45,
                 ],
             ])
-            ->assertSee('cookie-club-tile', false);
+            ->assertSee('github-tile', false)
+            ->assertDontSee('cookie-club-tile', false);
 
         Http::assertNothingSent();
     }
@@ -248,7 +249,8 @@ class DashboardTest extends TestCase
                 ],
             ])
             ->assertSee('data-dashboard-screen', false)
-            ->assertSee('cookie-club-tile', false);
+            ->assertSee('github-tile', false)
+            ->assertDontSee('cookie-club-tile', false);
 
         Http::assertNothingSent();
     }

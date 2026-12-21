@@ -5,7 +5,7 @@
 
 <livewire:velo-tile position="a15:a20" />
 
-<livewire:cookie-club-tile position="b1:c6" />
+<livewire:github-tile position="b1:c6" />
 
 <livewire:calendar-tile position="e7:e20" :calendar-id="config('google-calendar.calendar_id')" />
 
